@@ -9,11 +9,18 @@ import android.provider.MediaStore
 import android.widget.Button
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
-import com.arthenica.ffmpegkit.FFmpegKit
-import com.arthenica.ffmpegkit.ReturnCode
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import java.io.File
-import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,50 +59,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun optimizeVideoForWhatsApp(uri: Uri, btnSelect: Button, btnProcess: Button) {
         tvStatus.text = "Sedang memproses video... Sila tunggu."
 
-        Thread {
-            try {
-                val inputFile = File(cacheDir, "input_video.mp4")
-                val outputFile = File(cacheDir, "wa_status_hd_${System.currentTimeMillis()}.mp4")
+        val outputFile = File(cacheDir, "wa_status_hd_${System.currentTimeMillis()}.mp4")
 
-                contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(inputFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
+        val mediaItem = MediaItem.fromUri(uri)
+        val presentation = Presentation.createForHeight(720)
+        val editedMediaItem = EditedMediaItem.Builder(mediaItem)
+            .setEffects(androidx.media3.transformer.Effects(emptyList(), listOf(presentation)))
+            .build()
 
-                // Tetapan optimum WhatsApp Status: 720p, 30fps, H.264, CRF 23, + sedikit sharpen
-                val command = "-y -i "${inputFile.absolutePath}" " +
-                        "-vf "scale=-2:720,fps=30,unsharp=5:5:0.5:5:5:0.0" " +
-                        "-c:v libx264 -preset fast -crf 23 -maxrate 2500k -bufsize 5000k " +
-                        "-pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart " +
-                        ""${outputFile.absolutePath}""
-
-                FFmpegKit.executeAsync(command) { session ->
-                    val returnCode = session.returnCode
-                    runOnUiThread {
-                        btnSelect.isEnabled = true
-                        btnProcess.isEnabled = true
-                        if (ReturnCode.isSuccess(returnCode)) {
-                            saveToGallery(outputFile)
-                            tvStatus.text = "Selesai! Video disimpan ke Galeri (Movies/StatusHD)."
-                        } else {
-                            tvStatus.text = "Ralat semasa memproses video."
-                        }
-                        inputFile.delete()
-                        outputFile.delete()
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
+        val transformer = Transformer.Builder(this)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    saveToGallery(outputFile)
+                    outputFile.delete()
                     btnSelect.isEnabled = true
                     btnProcess.isEnabled = true
-                    tvStatus.text = "Ralat: ${e.message}"
+                    tvStatus.text = "Selesai! Video disimpan ke Galeri (Movies/StatusHD)."
                 }
-            }
-        }.start()
+
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    outputFile.delete()
+                    btnSelect.isEnabled = true
+                    btnProcess.isEnabled = true
+                    tvStatus.text = "Ralat semasa memproses: ${exportException.message}"
+                }
+            })
+            .build()
+
+        transformer.start(editedMediaItem, outputFile.absolutePath)
     }
 
     private fun saveToGallery(file: File) {
