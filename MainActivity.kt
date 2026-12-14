@@ -17,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -68,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         val mediaItem = MediaItem.fromUri(uri)
         val presentation = Presentation.createForHeight(720)
         val editedMediaItem = EditedMediaItem.Builder(mediaItem)
-            .setEffects(androidx.media3.transformer.Effects(emptyList(), listOf(presentation)))
+            .setEffects(Effects(emptyList(), listOf(presentation)))
             .build()
 
         val transformer = Transformer.Builder(this)
